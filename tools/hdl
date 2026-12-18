@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,13 +13,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from artifacts import Artifacts, fingerprint
+from diagnostics import ToolDiagnostics
 from synthesis import yosys
 from simulation import limits, vhdl, sv, vhdl_netlist
 
 
-def identifier(value):
+def identifier(value, field, action):
     if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", value):
-        raise ValueError(f"Invalid HDL identifier: {value!r}")
+        raise ValueError(f"hdl.json {field} needs a valid HDL identifier. Use {action}.")
     return value
 
 
@@ -26,42 +28,67 @@ class Flow:
     def __init__(self, simulation_limits):
         self.limits = simulation_limits
         self.root = Path.cwd()
-        self.config = json.loads(Path("hdl.json").read_text())
-        self.language = self.config["language"]
+        try:
+            self.config = json.loads(Path("hdl.json").read_text())
+        except FileNotFoundError:
+            raise ValueError("Missing hdl.json. Open the project folder or use Project Settings to create it.")
+        except json.JSONDecodeError as error:
+            raise ValueError(f"hdl.json:{error.lineno}:{error.colno}: {error.msg}. Fix it in Project Settings.")
+        if not isinstance(self.config, dict):
+            raise ValueError("hdl.json must contain a JSON object. Open Project Settings.")
+        self.language = self.config.get("language")
         standards = {"vhdl": "08", "systemverilog": "1800-2017"}
-        if self.language not in standards:
-            raise ValueError("language must be vhdl or systemverilog")
+        if not isinstance(self.language, str) or self.language not in standards:
+            raise ValueError("hdl.json language must be vhdl or systemverilog (also for .v files).")
         if self.config.get("standard", standards[self.language]) != standards[self.language]:
-            raise ValueError("Expected VHDL-2008 or SystemVerilog 1800-2017")
-        self.top = identifier(self.config["top"])
+            raise ValueError(f'Set standard to "{standards[self.language]}" for {self.language} in hdl.json.')
+        self.top = identifier(self.config.get("top"), "top", "Set Design Top")
         if self.language == "vhdl":
             self.top = self.top.lower()
-        self.sources = self.files(self.config["sources"])
-        if self.language != "vhdl" and self.config.get("libraries"):
+        self.sources = self.files(self.config.get("sources"), "sources", "Add Sources")
+        libraries = self.config.get("libraries", {})
+        if not isinstance(libraries, dict):
+            raise ValueError("hdl.json libraries must map library names to lists of VHDL files.")
+        if self.language != "vhdl" and libraries:
             raise ValueError("Named libraries require VHDL")
-        self.libraries = {identifier(name): self.files(files)
-                          for name, files in self.config.get("libraries", {}).items()}
+        self.libraries = {identifier(name, "libraries", "Project Settings"):
+                          self.files(files, f"libraries.{name}", "Project Settings")
+                          for name, files in libraries.items()}
         directory = self.config.get("buildDir", "build")
-        if Path(directory).name != directory:
+        if not isinstance(directory, str) or not directory or Path(directory).name != directory:
             raise ValueError("Expected a single directory name for buildDir")
         self.build = self.root / directory
         if self.build.parent != self.root or self.build.is_symlink() or self.build.name.startswith("."):
             raise ValueError("buildDir must be a non-hidden project subdirectory")
 
-    def files(self, names):
+    def files(self, names, field, action):
         if not isinstance(names, list) or not names:
-            raise ValueError("Expected a non-empty source list")
-        files = [(self.root / name).resolve() for name in names]
-        for path in files:
+            raise ValueError(f"hdl.json {field} needs at least one source file. Use {action}.")
+        files = []
+        for i, name in enumerate(names):
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(f"hdl.json {field}[{i}] must be a file path.")
+            path = (self.root / name).resolve()
             if not path.is_file():
-                raise ValueError(f"Missing source: {path}")
+                raise ValueError(f"Missing source: {name}. Fix {field}[{i}] in Project Settings.")
+            files.append(path)
         return files
 
     def bench(self, key="testbench"):
         config = self.config[key]
-        return SimpleNamespace(top=identifier(config["top"]), sources=self.files(config["sources"]))
+        if not isinstance(config, dict):
+            raise ValueError(f"hdl.json {key} must be an object with top and sources.")
+        separate = key == "netlistTestbench"
+        return SimpleNamespace(
+            top=identifier(config.get("top"), f"{key}.top",
+                           "Project Settings" if separate else "Set Simulation Top"),
+            sources=self.files(config.get("sources"), f"{key}.sources",
+                               "Project Settings" if separate else "Add Simulation Sources"))
 
-    def run(self, *args, directory=None, capture=None, trace=None):
+    def run(self, *args, directory=None, capture=None, trace=None, simulation_top=False):
+        diagnostics = ToolDiagnostics(directory or self.stage)
+        if isinstance(args[0], str) and not shutil.which(args[0]):
+            raise ValueError(f"Cannot find {args[0]}. Run ./setup.sh from the mac-hdl repository.")
         if trace is not None:
             print(f"Simulator limits: {self.limits.timeout_seconds} s, "
                   f"{self.limits.max_waveform_mb} MB per file", file=self.log)
@@ -80,16 +107,14 @@ class Flow:
                     guard = self.limits.supervise(process, trace) if trace is not None else contextlib.nullcontext()
                     with guard:
                         for line in stream:
+                            line = diagnostics.observe(line)
                             print(line, end="", flush=True)
                             self.log.write(line)
-                except ValueError as error:
-                    print(error, file=self.log)
-                    raise
                 except KeyboardInterrupt:
                     process.kill()
                     raise
             if process.returncode:
-                raise ValueError(f"{args[0]} failed ({process.returncode})")
+                raise ValueError(diagnostics.failure(args, process.returncode, simulation_top, trace is not None))
 
     def execute(self, action):
         outputs = Artifacts(self.build)
@@ -102,7 +127,6 @@ class Flow:
         simulation = action in ("simulate", "post-sim")
         if simulation:
             outputs.remove(trace)
-            self.stop_time, self.stop_fs = limits.stop_time(self.config)
         inputs = [self.root / "hdl.json", *self.sources]
         for files in self.libraries.values():
             inputs.extend(files)
@@ -112,9 +136,11 @@ class Flow:
                 action == "compile" and "testbench" in self.config):
             key = "netlistTestbench" if synth and "netlistTestbench" in self.config else "testbench"
             if key not in self.config:
-                raise ValueError(f"Configure {key} in hdl.json before simulation")
+                raise ValueError("Missing testbench in hdl.json. Use Add Simulation Sources and Set Simulation Top.")
             bench = self.bench(key)
             inputs.extend(bench.sources)
+        if simulation:
+            self.stop_time, self.stop_fs = limits.stop_time(self.config)
         stamp = fingerprint(inputs)
         if action.startswith("check-"):
             outputs.check(trace, stamp)
@@ -149,6 +175,10 @@ class Flow:
                             vhdl.compile_design(self, bench)
                         else:
                             sv.build(self, self.sources, bench, lint=action == "lint")
+            except (ValueError, OSError) as error:
+                with log.open("a") as summary:
+                    print(f"mac-hdl: {error}", file=summary)
+                raise
             finally:
                 outputs.publish(log, "run.log", stamp)
 

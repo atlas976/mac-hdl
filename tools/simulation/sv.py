@@ -18,11 +18,12 @@ def build(flow, sources, bench, *, lint=False, run=False):
                 mode.append("-Wno-TIMESCALEMOD")
         flow.run("verilator", *mode, "--Mdir", obj, "--timing", "--assert",
                  "--language", "1800-2017", "--top-module", top,
-                 *sources, *(bench.sources if bench else []))
+                 *sources, *(bench.sources if bench else []), simulation_top=bool(bench))
         if run:
             trace = flow.stage / "trace.vcd"
             flow.run(Path(obj) / "VmacHdl", str(flow.stop_fs), flow.stop_time, trace=trace)
     if run:
         if not trace.is_file():
-            raise ValueError('Add $dumpfile("trace.vcd"); $dumpvars(0, tb); to the testbench')
+            raise ValueError(f'No trace.vcd produced. Add $dumpfile("trace.vcd"); $dumpvars(0, {top}); '
+                             'inside an initial block in the testbench.')
         trace.rename(flow.stage / (flow.stage.name + ".vcd"))

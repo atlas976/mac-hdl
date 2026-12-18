@@ -169,8 +169,9 @@ def simulate(flow, bench):
     # The pinned macOS GHDL LLVM backend links with clang. Inspect the
     # actual linker map (which also works for paths containing spaces).
     flow.run("ghdl", "-m", "--std=08", "-P.", "-Wl,-Wl,-map,link.map",
-             bench.top, directory=directory)
+             bench.top, directory=directory, simulation_top=True)
     link_map = (directory / "link.map").read_text()
     if not re.search(r"^\[\s*\d+\]\s+.*\bmac_hdl_yosys_netlist\.o$", link_map, re.MULTILINE):
-        raise ValueError("The simulation bench does not instantiate the synthesized design")
+        raise ValueError(f"The simulation bench {bench.top} does not instantiate the synthesized design "
+                         f"{flow.top}. Check Set Simulation Top and the DUT binding.")
     run_bench(flow, bench, directory=directory)

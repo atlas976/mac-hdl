@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs');
 const Navigator = require('./navigator');
-const edit = require('./project');
+const { edit, readProject } = require('./project');
 const execute = require('./runner');
 const createSettings = require('./settings');
 
@@ -29,10 +29,13 @@ exports.activate = context => {
     async function perform(root, id) {
         if (['settings', 'sources', 'bench', 'top', 'simulation-top', 'stop-time'].includes(id))
             return edit(root, id);
-        const config = JSON.parse(await fs.promises.readFile(path.join(root, 'hdl.json'), 'utf8'));
+        const config = await readProject(root);
+        if (config.buildDir !== undefined && (typeof config.buildDir !== 'string' ||
+                !config.buildDir || config.buildDir.startsWith('.') || config.buildDir.includes('/')))
+            throw new Error('Set buildDir in Project Settings to a single folder name, such as build.');
         const build = path.join(root, config.buildDir ?? 'build');
         if (path.dirname(build) !== root || fs.lstatSync(build, {throwIfNoEntry:false})?.isSymbolicLink())
-            throw new Error('Invalid buildDir');
+            throw new Error('Choose a project subfolder for buildDir. Symbolic links are not supported.');
         const run = name => execute(cli, root, name, output, problems, settings.read());
         if (id === 'logs') {
             output.show();
@@ -40,7 +43,6 @@ exports.activate = context => {
             if (fs.existsSync(file)) await vscode.window.showTextDocument(vscode.Uri.file(file));
             return;
         }
-        problems.clear();
         if (['simulate', 'post-sim', 'open-rtl', 'open-synthesis'].includes(id)) {
             const rtl = ['simulate', 'open-rtl'].includes(id);
             const stage = rtl ? 'rtl' : 'synthesis';
@@ -49,8 +51,9 @@ exports.activate = context => {
                 try { await run('check-' + stage); }
                 catch (error) {
                     if (error instanceof vscode.CancellationError) throw error;
+                    if (!/^(Missing|Stale) waveform:/.test(error.message)) throw error;
                     if (await vscode.window.showWarningMessage(error.message, 'Simulate') !== 'Simulate')
-                        throw error;
+                        throw new vscode.CancellationError();
                     simulate = true;
                 }
             }
@@ -84,7 +87,10 @@ exports.activate = context => {
         try {
             const dirty = vscode.workspace.textDocuments.filter(doc =>
                 doc.isDirty && vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath === folder.uri.fsPath);
-            if (dirty.length) throw new Error('Save project changes before running the flow.');
+            if (dirty.length) throw new Error(`Save ${path.basename(dirty[0].fileName)}` +
+                (dirty.length > 1 ? ' and other modified files' : '') + ' before running the flow.');
+            if (!['settings', 'sources', 'bench', 'top', 'simulation-top', 'stop-time', 'logs'].includes(id))
+                problems.clear();
             const result = await perform(folder.uri.fsPath, id);
             tree.status(item, result?.status ?? 'Passed');
         } catch (error) {
@@ -95,7 +101,18 @@ exports.activate = context => {
             tree.status(item, 'Failed');
             output.appendLine(error.message);
             output.show(true);
-            vscode.window.showErrorMessage('mac-hdl: ' + error.message);
+            const actions = [];
+            if (/hdl\.json|Project Settings/.test(error.message)) actions.push('Project Settings');
+            if (/Plugin Settings|wall-clock timeout/.test(error.message)) actions.push('Plugin Settings');
+            problems.forEach((_, entries) => {
+                if (entries.length && !actions.includes('Show Problems')) actions.push('Show Problems');
+            });
+            vscode.window.showErrorMessage(item.label + ' — ' + error.message, ...actions)
+                .then(choice => {
+                    if (choice === 'Show Problems') return vscode.commands.executeCommand('workbench.actions.view.problems');
+                    if (choice === 'Plugin Settings') settings.open();
+                    if (choice === 'Project Settings') return dispatch('settings');
+                });
         } finally {
             busy = false;
         }

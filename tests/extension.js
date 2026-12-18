@@ -61,6 +61,14 @@ end architecture;`);
     await run('simulate');
     assert.ok(fs.existsSync(path.join(root, 'build/rtl/rtl.vcd')));
     assert.match(fs.readFileSync(path.join(root, 'build/run.log'), 'utf8'), /Simulator limits: 60 s, 500 MB/);
+    const verilog = path.join(root, 'counter.sv');
+    fs.writeFileSync(verilog, 'module counter( input );endmodule');
+    await run('synth');
+    const svErrors = () => vscode.languages.getDiagnostics(vscode.Uri.file(verilog));
+    for (let i = 0; i < 20 && !svErrors().length; i++)
+        await new Promise(resolve => setTimeout(resolve, 100));
+    assert.match(svErrors()[0]?.message, /expected identifier/i);
+    assert.equal(svErrors()[0].range.start.line, 0);
     await run('clean');
     fs.writeFileSync(manifest, JSON.stringify(config));
     await run('rtl-svg');

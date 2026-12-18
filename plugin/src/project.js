@@ -10,11 +10,33 @@ async function loadProject(file) {
     } catch (error) {
         if (error.code !== 'ENOENT') throw error;
     }
-    if (source?.trim()) return JSON.parse(source);
+    if (source?.trim()) return parseProject(source);
 
     const language = await vscode.window.showQuickPick(['vhdl', 'systemverilog'],
         { title: 'Create hdl.json' });
     if (language) return { language, top: 'top', sources: [] };
+}
+
+function parseProject(source) {
+    let project;
+    try {
+        project = JSON.parse(source);
+    } catch (error) {
+        throw new Error('Invalid hdl.json. Open Project Settings to fix the JSON. ' + error.message);
+    }
+    if (!project || typeof project !== 'object' || Array.isArray(project))
+        throw new Error('hdl.json must contain a JSON object. Open Project Settings.');
+    return project;
+}
+
+async function readProject(root) {
+    try {
+        return parseProject(await fs.readFile(path.join(root, 'hdl.json'), 'utf8'));
+    } catch (error) {
+        if (error.code === 'ENOENT')
+            throw new Error('Missing hdl.json. Open the project folder or use Project Settings to create it.');
+        throw error;
+    }
 }
 
 async function selectTop(project, target, root, simulation, addingSources = false) {
@@ -94,4 +116,4 @@ async function edit(root, action) {
     await vscode.window.showTextDocument(vscode.Uri.file(file));
 }
 
-module.exports = edit;
+module.exports = { edit, readProject };

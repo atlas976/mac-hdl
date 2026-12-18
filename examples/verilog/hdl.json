@@ -1,0 +1,6 @@
+{
+  "language": "systemverilog",
+  "top": "full_adder",
+  "sources": ["full_adder.v"],
+  "testbench": {"top": "tb", "sources": ["tb.v"]}
+}

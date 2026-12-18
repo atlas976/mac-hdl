@@ -38,6 +38,79 @@ class Flow(unittest.TestCase):
         self.assertNotIn("simulation stopped by --stop-time", self.run_flow("simulate"))
         self.trace("rtl")
 
+    def test_project_errors_point_to_the_field_and_action(self):
+        self.project("vhdl")
+        manifest = self.root / "hdl.json"
+        original = json.loads(manifest.read_text())
+        manifest.rename(self.root / "other.json")
+        self.assertIn("Project Settings", self.run_flow("simulate", False))
+        manifest.write_text('{\n  "top": }')
+        self.assertIn("hdl.json:2:", self.run_flow("simulate", False))
+        for update, expected in [
+                ({"top": ""}, "Set Design Top"), ({"sources": []}, "Add Sources"),
+                ({"testbench": {}}, "Set Simulation Top"),
+                ({"testbench": {"top": "tb", "sources": []}}, "Add Simulation Sources"),
+                ({"libraries": []}, "libraries"), ({"sources": ["gone.vhd"]}, "sources[0]"),
+                ({"testbench": "tb"}, "testbench"), ({"buildDir": 1}, "buildDir")]:
+            with self.subTest(update=update):
+                manifest.write_text(json.dumps({**original, **update}))
+                result = self.run_flow("simulate", False)
+                self.assertIn(expected, result)
+                self.assertNotIn("Traceback", result)
+
+    def test_error_summary_preserves_the_cause(self):
+        self.project("vhdl")
+        manifest = self.root / "hdl.json"
+        config = json.loads(manifest.read_text())
+        def summary(action):
+            manifest.write_text(json.dumps(config))
+            return self.run_flow(action, False).splitlines()[-1]
+
+        config["testbench"]["top"] = "missing_tb"
+        self.assertIn("Set Simulation Top", summary("simulate"))
+        config["top"] = "missing_design"
+        self.assertIn("Set Design Top", summary("synth"))
+        config["testbench"]["top"] = "tb"
+        config["top"] = "counter"
+        config["sources"].remove("widths.vhd")
+        missing = summary("synth")
+        for part in ["counter.vhd:4", "widths", "Add Sources"]:
+            self.assertIn(part, missing)
+        config["sources"].append("widths.vhd")
+        tb = self.root / "tb.vhd"
+        tb.write_text(tb.read_text().replace("i mod 16", "7"))
+        failure = summary("post-sim")
+        for part in ["tb.vhd:19", "counter mismatch", "10ns"]:
+            self.assertIn(part, failure)
+        self.assertIn(failure, (self.root / "build/run.log").read_text())
+
+    def test_verilog_diagnostic_paths_and_top(self):
+        self.project("verilog")
+        manifest = self.root / "hdl.json"
+        original = manifest.read_text()
+        config = json.loads(original)
+        config["top"] = "missing_design"
+        config["testbench"]["top"] = "missing_bench"
+        manifest.write_text(json.dumps(config))
+        self.assertIn("Set Simulation Top", self.run_flow("compile", False).splitlines()[-1])
+        self.assertIn("Set Design Top", self.run_flow("synth", False).splitlines()[-1])
+        manifest.write_text(original)
+        source = self.root / "full_adder.v"
+        source.write_text("module full_adder( input );endmodule")
+        for action in ("compile", "synth"):
+            result = self.run_flow(action, False)
+            self.assertIn("full_adder.v:1", result.splitlines()[-1])
+            self.assertNotIn("../../../full_adder.v:", result)
+
+    def test_verilog_example(self):
+        self.project("verilog")
+        self.run_flow("rtl")
+        for action, stage in [("simulate", "rtl"), ("post-sim", "synthesis")]:
+            self.run_flow(action)
+            trace = (self.root / f"build/{stage}/{stage}.vcd").read_text()
+            self.assertIn("cout", trace)
+            self.assertIn("#80", trace)
+
     def test_vhdl_clock_and_commented_design_header(self):
         self.project("vhdl")
         design = self.root / "counter.vhd"

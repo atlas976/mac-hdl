@@ -8,7 +8,8 @@ def import_sources(flow, bench, *, directory=None, extra_sources=(), sources=Non
 
 def compile_design(flow, bench):
     import_sources(flow, bench)
-    flow.run("ghdl", "-m", "--std=08", "-P.", bench.top if bench else flow.top)
+    flow.run("ghdl", "-m", "--std=08", "-P.", bench.top if bench else flow.top,
+             simulation_top=bool(bench))
 
 
 def run_bench(flow, bench, *, directory=None):

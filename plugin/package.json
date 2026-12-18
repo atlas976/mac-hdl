@@ -3,7 +3,7 @@
   "displayName": "mac-hdl",
   "description": "Compile, simulate and synthesize VHDL-2008 and SystemVerilog projects.",
   "publisher": "atlas976",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "engines": {"vscode": "^1.95.0"},
   "repository": {"type": "git", "url": "https://github.com/atlas976/mac-hdl.git"},
   "main": "./src/extension.js",

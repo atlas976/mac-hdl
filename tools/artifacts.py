@@ -27,7 +27,8 @@ class Artifacts:
             del self.records[name]
             self.save()
         elif path.exists() or path.is_symlink():
-            raise ValueError(f"Unmanaged file in build directory: {path}")
+            raise ValueError(f"Refusing to overwrite an unmanaged file: {path}. "
+                             "Choose a separate buildDir in Project Settings.")
 
     def publish(self, source, name, stamp):
         self.remove(name)
@@ -46,8 +47,10 @@ class Artifacts:
 
     def check(self, name, stamp):
         path = self.build / name
-        if not path.is_file() or path.is_symlink() or self.records.get(name) != stamp:
-            raise ValueError(f"Missing or stale result: {name}")
+        if not path.is_file() or path.is_symlink():
+            raise ValueError(f"Missing waveform: {name}. Run the simulation to generate it.")
+        if self.records.get(name) != stamp:
+            raise ValueError(f"Stale waveform: {name}. Run the simulation again for the current sources.")
         print(path)
 
 

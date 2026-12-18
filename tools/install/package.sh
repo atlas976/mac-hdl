@@ -9,7 +9,7 @@ cp plugin/package.json plugin/.vscodeignore README.md "$stage/"
 mkdir -p "$stage/src" "$stage/resources" "$stage/tools"
 cp plugin/src/*.js "$stage/src/"
 cp plugin/resources/chip.svg plugin/resources/settings.html "$stage/resources/"
-cp tools/hdl tools/artifacts.py "$stage/tools/"
+cp tools/hdl tools/artifacts.py tools/diagnostics.py "$stage/tools/"
 for dir in simulation analysis synthesis; do
     mkdir "$stage/tools/$dir"
     cp tools/"$dir"/*.py "$stage/tools/$dir/"
