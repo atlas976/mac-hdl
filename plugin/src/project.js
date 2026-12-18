@@ -55,6 +55,21 @@ async function edit(root, action) {
     const project = await loadProject(file);
     if (!project) return;
 
+    if (action === 'stop-time') {
+        if (!project.testbench) {
+            throw new Error('Add simulation sources before setting the simulation time.');
+        }
+        const time = await vscode.window.showInputBox({
+            title: 'Simulation time',
+            prompt: 'Maximum simulated time for behavioral and functional netlist runs (default 100us)',
+            value: String(project.testbench.stopTime ?? '100us'),
+            validateInput: value => /^[1-9][0-9]*\s*(fs|ps|ns|us|ms)$/i.test(value.trim())
+                ? null : 'Enter a positive duration such as 500ns or 2us.'
+        });
+        if (!time) return;
+        project.testbench.stopTime = time.replace(/\s/g, '').toLowerCase();
+    }
+
     if (action === 'top' || action === 'simulation-top') {
         const simulation = action === 'simulation-top';
         const target = simulation ? project.testbench : project;

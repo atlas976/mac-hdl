@@ -6,6 +6,7 @@ trap 'rm -rf "$temp"' EXIT
 mkdir "$temp/design" "$temp/extensions"
 touch "$temp/design/.mac-hdl-test"
 cp examples/vhdl/*.{vhd,sv,json} "$temp/design/"
+cp examples/systemverilog/counter.sv "$temp/design/"
 cp -R "$HOME"/.vscode/extensions/surfer-project.surfer-* "$temp/extensions/"
 extension="$PWD/plugin"
 if [[ "${1:-}" == "--package" ]]; then

@@ -79,9 +79,33 @@ for outputs. GHDL resolves VHDL dependencies. Additional VHDL libraries use
 `"libraries": {"common": ["common.vhd"]}`. Configure editor library mappings
 separately in `vhdl_ls.toml` as in the VHDL example.
 
-For SystemVerilog use `"language": "systemverilog"` and `"standard": "1800-2017"`.
+VHDL, Verilog and SystemVerilog simulations stop after 100 µs of simulated
+time by default. Use **Simulation → Set Simulation Time** or set
+`"stopTime": "2ms"` inside `testbench` in `hdl.json`. Use a positive integer
+with `fs`, `ps`, `ns`, `us` or `ms`. The limit applies to both behavioral and
+post-synthesis functional simulations, including a separate `netlistTestbench`.
+**Time limit** means the waveform is available and checks scheduled beyond
+the limit have not run. Use `std.env.finish` or `$finish` to end a bench earlier.
+
+Open **Utilities → Plugin Settings** or **HDL: Plugin Settings** to change
+the 60-second wall-clock timeout and 500 MB limit per simulator output file.
+Use positive whole numbers. **Save Changes** applies to future simulations
+across projects in this VS Code profile. **Restore Defaults** resets both limits.
+The timeout excludes compilation and synthesis.
+
+**Warning** — Higher limits can keep the CPU busy or fill the disk. The plugin
+asks for confirmation when raising a limit above its default. Hitting either
+limit fails the run and discards the incomplete waveform. See `build/run.log`
+for the applied limits and the reason.
+
+Terminal runs use the defaults unless you pass flags for that run, e.g.
+`../../tools/hdl simulate --timeout-seconds 30 --max-waveform-mb 100`.
+The same options work with `post-sim`.
+
+For Verilog and SystemVerilog use `"language": "systemverilog"` and `"standard": "1800-2017"`.
 Verilator testbenches must call `$dumpfile("trace.vcd"); $dumpvars(0, tb);`
-with their own scope and terminate. VHDL RTL tracing is automatic.
+with their own scope. VHDL tracing is automatic.
+
 Post-synthesis functional simulation checks the generic Yosys netlist without
 FPGA-specific timing delays. It reuses the configured testbench by default.
 For VHDL, Yosys exports the optimized design as `netlist.vhd` and the

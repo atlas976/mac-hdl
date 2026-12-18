@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const Navigator = require('./navigator');
 const edit = require('./project');
 const execute = require('./runner');
+const createSettings = require('./settings');
 
 async function preview(file, type) {
     const uri = vscode.Uri.file(file);
@@ -18,6 +19,7 @@ async function preview(file, type) {
 
 exports.activate = context => {
     const tree = new Navigator();
+    const settings = createSettings(context);
     const output = vscode.window.createOutputChannel('mac-hdl');
     const problems = vscode.languages.createDiagnosticCollection('mac-hdl');
     const bundled = context.asAbsolutePath('tools/hdl');
@@ -25,12 +27,13 @@ exports.activate = context => {
     let busy = false;
 
     async function perform(root, id) {
-        if (['settings', 'sources', 'bench', 'top', 'simulation-top'].includes(id)) return edit(root, id);
+        if (['settings', 'sources', 'bench', 'top', 'simulation-top', 'stop-time'].includes(id))
+            return edit(root, id);
         const config = JSON.parse(await fs.promises.readFile(path.join(root, 'hdl.json'), 'utf8'));
         const build = path.join(root, config.buildDir ?? 'build');
         if (path.dirname(build) !== root || fs.lstatSync(build, {throwIfNoEntry:false})?.isSymbolicLink())
             throw new Error('Invalid buildDir');
-        const run = name => execute(cli, root, name, output, problems);
+        const run = name => execute(cli, root, name, output, problems, settings.read());
         if (id === 'logs') {
             output.show();
             const file = path.join(build, 'run.log');
@@ -45,13 +48,16 @@ exports.activate = context => {
             if (!simulate) {
                 try { await run('check-' + stage); }
                 catch (error) {
+                    if (error instanceof vscode.CancellationError) throw error;
                     if (await vscode.window.showWarningMessage(error.message, 'Simulate') !== 'Simulate')
                         throw error;
                     simulate = true;
                 }
             }
-            if (simulate) await run(rtl ? 'simulate' : 'post-sim');
-            return preview(path.join(build, stage, stage + '.vcd'), 'surfer.waveformViewer');
+            const stopTime = simulate && await run(rtl ? 'simulate' : 'post-sim');
+            await preview(path.join(build, stage, stage + '.vcd'), 'surfer.waveformViewer');
+            if (stopTime) return { status: 'Time limit · ' + stopTime };
+            return;
         }
         if (['rtl-svg', 'synth-svg', 'report'].includes(id)) {
             const stage = id === 'rtl-svg' ? 'rtl' : 'synthesis';
@@ -64,10 +70,11 @@ exports.activate = context => {
     }
 
     async function dispatch(id) {
-        if (busy) return vscode.window.showInformationMessage('A flow is already running.');
         if (!id) id = (await vscode.window.showQuickPick(tree.actions))?.id;
+        if (id === 'plugin-settings') return settings.open();
+        if (busy) return vscode.window.showInformationMessage('A flow is already running.');
         const item = tree.actions.find(a => a.id === id);
-        if (!item || busy) return;
+        if (!item) return;
         const folders = vscode.workspace.workspaceFolders;
         if (!folders) return vscode.window.showErrorMessage('Open an HDL project folder first.');
         const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
@@ -78,9 +85,13 @@ exports.activate = context => {
             const dirty = vscode.workspace.textDocuments.filter(doc =>
                 doc.isDirty && vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath === folder.uri.fsPath);
             if (dirty.length) throw new Error('Save project changes before running the flow.');
-            await perform(folder.uri.fsPath, id);
-            tree.status(item, 'Passed');
+            const result = await perform(folder.uri.fsPath, id);
+            tree.status(item, result?.status ?? 'Passed');
         } catch (error) {
+            if (error instanceof vscode.CancellationError) {
+                tree.status(item, 'Cancelled');
+                return;
+            }
             tree.status(item, 'Failed');
             output.appendLine(error.message);
             output.show(true);
@@ -92,5 +103,6 @@ exports.activate = context => {
 
     context.subscriptions.push(output, problems, tree.events,
         vscode.window.registerTreeDataProvider('macHdl.navigator', tree),
+        vscode.commands.registerCommand('macHdl.settings', settings.open),
         vscode.commands.registerCommand('macHdl.run', dispatch));
 };

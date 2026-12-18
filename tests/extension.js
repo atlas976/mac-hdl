@@ -12,6 +12,16 @@ async function check() {
     await vscode.commands.executeCommand('macHdl.navigator.focus');
     const manifest = path.join(root, 'hdl.json');
     const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    await run('plugin-settings');
+    await run('plugin-settings');
+    const findSettings = () => vscode.window.tabGroups.all.flatMap(group => group.tabs)
+        .filter(tab => tab.label === 'Plugin Settings' && tab.input instanceof vscode.TabInputWebview);
+    for (let i = 0; i < 30 && !findSettings().length; i++)
+        await new Promise(resolve => setTimeout(resolve, 100));
+    const settingsTabs = findSettings();
+    assert.equal(settingsTabs.length, 1);
+    await vscode.window.tabGroups.close(settingsTabs);
+    assert.deepEqual(JSON.parse(fs.readFileSync(manifest, 'utf8')), config);
     const wrapper = path.join(root, 'wrapper.vhd');
     fs.writeFileSync(wrapper, `entity wrapper is end entity;
 architecture structural of wrapper is
@@ -30,7 +40,7 @@ end architecture;`);
         let timer;
         try {
             await Promise.race([pending, new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error('Top picker did not finish: ' + action)), 5000);
+                timer = setTimeout(() => reject(new Error('Input did not finish: ' + action)), 5000);
             })]);
         } finally {
             clearTimeout(timer);
@@ -40,6 +50,18 @@ end architecture;`);
     assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).top, 'counter');
     await selectSuggested('simulation-top');
     assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).testbench.top, 'wrapper');
+    await selectSuggested('stop-time');
+    assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).testbench.stopTime, '100us');
+    fs.writeFileSync(manifest, JSON.stringify({
+        language: 'systemverilog', top: 'counter', sources: ['counter.sv'],
+        testbench: { top: 'tb', sources: ['tb.sv'] }
+    }));
+    await selectSuggested('stop-time');
+    assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).testbench.stopTime, '100us');
+    await run('simulate');
+    assert.ok(fs.existsSync(path.join(root, 'build/rtl/rtl.vcd')));
+    assert.match(fs.readFileSync(path.join(root, 'build/run.log'), 'utf8'), /Simulator limits: 60 s, 500 MB/);
+    await run('clean');
     fs.writeFileSync(manifest, JSON.stringify(config));
     await run('rtl-svg');
     await run('synth-svg');

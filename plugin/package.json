@@ -3,7 +3,7 @@
   "displayName": "mac-hdl",
   "description": "Compile, simulate and synthesize VHDL-2008 and SystemVerilog projects.",
   "publisher": "atlas976",
-  "version": "0.1.4",
+  "version": "0.1.7",
   "engines": {"vscode": "^1.95.0"},
   "repository": {"type": "git", "url": "https://github.com/atlas976/mac-hdl.git"},
   "main": "./src/extension.js",
@@ -19,7 +19,10 @@
     "views": {
       "macHdl": [{"id": "macHdl.navigator", "name": "Flow Navigator"}]
     },
-    "commands": [{"command": "macHdl.run", "title": "HDL: Run Flow Action"}]
+    "commands": [
+      {"command": "macHdl.run", "title": "HDL: Run Flow Action"},
+      {"command": "macHdl.settings", "title": "HDL: Plugin Settings"}
+    ]
   },
   "devDependencies": {"@vscode/vsce": "4.1.1"}
 }

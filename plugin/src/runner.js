@@ -21,28 +21,40 @@ function diagnostic(root, line, collection) {
     collection.set(uri, [...(collection.get(uri) || []), entry]);
 }
 
-function execute(cli, root, action, output, problems) {
+function execute(cli, root, action, output, problems, limits) {
     return vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
         title: 'mac-hdl: ' + action, cancellable: true
     }, (_, token) => new Promise((resolve, reject) => {
-        const child = spawn('python3', [cli, action], { cwd: root, detached: true });
+        const args = [cli, action];
+        if (action === 'simulate' || action === 'post-sim') {
+            args.push('--timeout-seconds', String(limits.seconds), '--max-waveform-mb', String(limits.mb));
+        }
+        const child = spawn('python3', args, { cwd: root, detached: true });
         const cancel = token.onCancellationRequested(() => {
-            if (child.pid && child.exitCode === null) process.kill(-child.pid, 'SIGTERM');
+            // Let Python unwind its temporary directory while interrupting the simulator.
+            if (child.pid && child.exitCode === null) {
+                try { process.kill(-child.pid, 'SIGINT'); }
+                catch (error) { if (error.code !== 'ESRCH') throw error; }
+            }
         });
         let last = '';
+        let stopTime;
         for (const input of [child.stdout, child.stderr]) {
             readline.createInterface({ input }).on('line', line => {
                 output.appendLine(line);
                 diagnostic(root, line, problems);
+                const match = line.match(/simulation stopped by --stop-time\s+@(\S+)/i);
+                if (match) stopTime = match[1];
                 last = line;
             });
         }
         child.once('error', reject);
         child.once('close', code => {
             cancel.dispose();
-            if (code === 0) resolve();
-            else reject(new Error(token.isCancellationRequested ? 'Cancelled' : last || 'Flow failed'));
+            if (token.isCancellationRequested) reject(new vscode.CancellationError());
+            else if (code === 0) resolve(stopTime);
+            else reject(new Error(last || 'Flow failed'));
         });
     }));
 }

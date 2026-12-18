@@ -10,6 +10,7 @@ const sections = {
     ],
     'Simulation': [
         ['compile', 'Compile', 'tools'],
+        ['stop-time', 'Set Simulation Time', 'watch'],
         ['simulate', 'Run Behavioral Simulation', 'play'],
         ['open-rtl', 'Open Simulation Waveforms', 'pulse']
     ],
@@ -26,6 +27,7 @@ const sections = {
         ['open-synthesis', 'Open Post-Synthesis Waveforms', 'pulse']
     ],
     'Utilities': [
+        ['plugin-settings', 'Plugin Settings', 'settings-gear'],
         ['logs', 'Open Logs', 'output'],
         ['clean', 'Clean Build', 'trash']
     ]

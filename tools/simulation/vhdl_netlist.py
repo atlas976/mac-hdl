@@ -4,7 +4,7 @@ import re
 import shutil
 from pathlib import Path
 
-from simulation.vhdl import import_sources
+from simulation.vhdl import import_sources, run_bench
 
 NETLIST_LIBRARY = "mac_hdl_netlist"
 
@@ -132,14 +132,16 @@ def simulation_sources(flow, bench, directory):
     for number, source in enumerate(sources):
         definitions = sorted(units.get(source.resolve(), []))
         data = bytearray(source.read_bytes())
-        changed = False
+        masked = 0
         for index, (offset, unit) in enumerate(definitions):
             if unit == f"entity {top}" or re.fullmatch(r"architecture \w+ of " + re.escape(top), unit):
                 end = definitions[index + 1][0] if index + 1 < len(definitions) else len(data)
                 data[offset:end] = bytes(byte if byte in (10, 13) else 32 for byte in data[offset:end])
-                changed = removed = True
-        if changed:
-            if data.strip():
+                masked += 1
+        if masked:
+            removed = True
+            # A Vivado header may leave comments even after the last unit is gone.
+            if masked < len(definitions):
                 filtered = directory / f"source_{number}.vhd"
                 filtered.write_bytes(data)
                 result.append(filtered)
@@ -171,5 +173,4 @@ def simulate(flow, bench):
     link_map = (directory / "link.map").read_text()
     if not re.search(r"^\[\s*\d+\]\s+.*\bmac_hdl_yosys_netlist\.o$", link_map, re.MULTILINE):
         raise ValueError("The simulation bench does not instantiate the synthesized design")
-    flow.run("ghdl", "-r", "--std=08", "-P.", bench.top, "--assert-level=error",
-             "--vcd=" + str(flow.stage / "synthesis.vcd"), directory=directory)
+    run_bench(flow, bench, directory=directory)

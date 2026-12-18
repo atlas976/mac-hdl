@@ -35,13 +35,91 @@ class Flow(unittest.TestCase):
 
     def test_vhdl_simulation(self):
         self.project("vhdl")
-        self.run_flow("simulate")
+        self.assertNotIn("simulation stopped by --stop-time", self.run_flow("simulate"))
         self.trace("rtl")
+
+    def test_vhdl_clock_and_commented_design_header(self):
+        self.project("vhdl")
+        design = self.root / "counter.vhd"
+        design.write_text("-- Vivado design source\n" + design.read_text())
+        bench = self.root / "tb.vhd"
+        # Fail after the default limit so a regression cannot fill the disk.
+        bench.write_text(bench.read_text().replace(
+            "std.env.finish;", 'wait for 105 us; assert false report "missing stop time" severity failure;'))
+        manifest = self.root / "hdl.json"
+        config = json.loads(manifest.read_text())
+        for duration, end_fs in [(None, 100_000_000_000), ("2 us", 2_000_000_000)]:
+            if duration:
+                config["testbench"]["stopTime"] = duration
+                manifest.write_text(json.dumps(config))
+                self.run_flow("check-rtl", False)
+                self.run_flow("check-synthesis", False)
+            for action, stage in [("simulate", "rtl"), ("post-sim", "synthesis")]:
+                with self.subTest(duration=duration, stage=stage):
+                    self.assertIn("simulation stopped by --stop-time", self.run_flow(action))
+                    data = (self.root / f"build/{stage}/{stage}.vcd").read_text()
+                    self.assertEqual(int(re.findall(r"^#(\d+)", data, re.MULTILINE)[-1]), end_fs)
+        config["testbench"]["stopTime"] = "-1ns"
+        manifest.write_text(json.dumps(config))
+        self.assertIn("testbench.stopTime", self.run_flow("simulate", False))
 
     def test_sv_simulation(self):
         self.project("systemverilog")
-        self.run_flow("simulate")
+        self.assertNotIn("simulation stopped by --stop-time", self.run_flow("simulate"))
         self.trace("rtl")
+
+    def test_simulator_guards(self):
+        self.project("vhdl")
+        def guarded(action, seconds, size, message):
+            result = subprocess.run([ROOT / "tools/hdl", action, "--timeout-seconds", str(seconds),
+                                     "--max-waveform-mb", str(size)], cwd=self.root,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+            self.assertIn(message, (self.root / "build/run.log").read_text())
+            self.assertFalse(list((self.root / "build").glob("tmp*")))
+            self.assertFalse(list((self.root / "build").rglob("*.vcd")))
+
+        bench = self.root / "tb.vhd"
+        bench.write_text(bench.read_text().replace("after 5 ns", "after 1 ns")
+                         .replace("std.env.finish;", "wait;"))
+        guarded("post-sim", 10, 1, "file size limit reached (1 MB)")
+        # Keep the clock running for many events between simulated nanoseconds.
+        bench.write_text(bench.read_text().replace("after 1 ns", "after 1 fs"))
+        guarded("simulate", 1, 500, "wall-clock timeout after 1 s")
+
+    def test_invalid_simulator_limits(self):
+        self.project("systemverilog")
+        for flag in ["--timeout-seconds", "--max-waveform-mb"]:
+            for value in ["0", "-1", "1.5", "NaN", "99999999999999999999999"]:
+                with self.subTest(flag=flag, value=value):
+                    result = subprocess.run([ROOT / "tools/hdl", "simulate", flag, value],
+                                            cwd=self.root, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("positive integer", result.stderr)
+                    self.assertFalse((self.root / "build").exists())
+
+    def test_sv_simulation_time(self):
+        self.project("systemverilog")
+        bench = self.root / "tb.sv"
+        # A clock with a finite fallback keeps the regression test bounded.
+        bench.write_text(bench.read_text().replace("always #5", "always #5000")
+                         .replace("$finish;", '#105000000; $fatal(1, "missing stop time");'))
+        manifest = self.root / "hdl.json"
+        config = json.loads(manifest.read_text())
+        for action, stage, duration, unit, end in [
+                ("simulate", "rtl", None, "1ps", 100_000_000),
+                ("post-sim", "synthesis", "2 us", "1ns", 2000)]:
+            with self.subTest(stage=stage):
+                if duration:
+                    bench.write_text("`timescale 1ns/1ns\n" + bench.read_text().replace("#5000", "#5"))
+                    config["testbench"]["stopTime"] = duration
+                    manifest.write_text(json.dumps(config))
+                output = self.run_flow(action)
+                self.assertIn("simulation stopped by --stop-time", output)
+                data = (self.root / f"build/{stage}/{stage}.vcd").read_text()
+                self.assertRegex(data, r"\$timescale\s+" + unit)
+                self.assertEqual(int(re.findall(r"^#(\d+)", data, re.MULTILINE)[-1]), end)
 
     def test_netlist(self):
         for language in ("vhdl", "systemverilog"):

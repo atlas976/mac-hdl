@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from artifacts import Artifacts, fingerprint
 from synthesis import yosys
-from simulation import vhdl, sv, vhdl_netlist
+from simulation import limits, vhdl, sv, vhdl_netlist
 
 
 def identifier(value):
@@ -23,7 +23,8 @@ def identifier(value):
 
 
 class Flow:
-    def __init__(self):
+    def __init__(self, simulation_limits):
+        self.limits = simulation_limits
         self.root = Path.cwd()
         self.config = json.loads(Path("hdl.json").read_text())
         self.language = self.config["language"]
@@ -60,7 +61,10 @@ class Flow:
         config = self.config[key]
         return SimpleNamespace(top=identifier(config["top"]), sources=self.files(config["sources"]))
 
-    def run(self, *args, directory=None, capture=None):
+    def run(self, *args, directory=None, capture=None, trace=None):
+        if trace is not None:
+            print(f"Simulator limits: {self.limits.timeout_seconds} s, "
+                  f"{self.limits.max_waveform_mb} MB per file", file=self.log)
         print("+", *args, flush=True)
         print("+", *args, file=self.log)
         # Machine-readable exports must contain stdout without diagnostics.
@@ -68,11 +72,22 @@ class Flow:
             with subprocess.Popen(args, cwd=directory or self.stage,
                                   stdout=destination or subprocess.PIPE,
                                   stderr=subprocess.PIPE if capture else subprocess.STDOUT,
+                                  start_new_session=trace is not None,
+                                  preexec_fn=self.limits.limit_files if trace is not None else None,
                                   text=True, errors="replace") as process:
                 stream = process.stderr if capture else process.stdout
-                for line in stream:
-                    print(line, end="", flush=True)
-                    self.log.write(line)
+                try:
+                    guard = self.limits.supervise(process, trace) if trace is not None else contextlib.nullcontext()
+                    with guard:
+                        for line in stream:
+                            print(line, end="", flush=True)
+                            self.log.write(line)
+                except ValueError as error:
+                    print(error, file=self.log)
+                    raise
+                except KeyboardInterrupt:
+                    process.kill()
+                    raise
             if process.returncode:
                 raise ValueError(f"{args[0]} failed ({process.returncode})")
 
@@ -87,6 +102,7 @@ class Flow:
         simulation = action in ("simulate", "post-sim")
         if simulation:
             outputs.remove(trace)
+            self.stop_time, self.stop_fs = limits.stop_time(self.config)
         inputs = [self.root / "hdl.json", *self.sources]
         for files in self.libraries.values():
             inputs.extend(files)
@@ -158,6 +174,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["lint", "compile", "simulate", "rtl", "synth",
                                             "post-sim", "check-rtl", "check-synthesis", "clean"])
+    parser.add_argument("--timeout-seconds", type=limits.positive_integer,
+                        default=limits.SimulationLimits.timeout_seconds,
+                        help="Simulator wall-clock timeout in seconds (default: %(default)s)")
+    parser.add_argument("--max-waveform-mb", type=limits.positive_integer,
+                        default=limits.SimulationLimits.max_waveform_mb,
+                        help="Maximum simulator output file size in MB (default: %(default)s)")
     args = parser.parse_args()
     try:
         suite = Path(os.environ.get("MAC_HDL_SUITE", Path.home() / ".local/share/mac-hdl/20261218/oss-cad-suite"))
@@ -165,6 +187,8 @@ if __name__ == "__main__":
             os.environ.update(PATH=str(suite / "bin") + os.pathsep + os.environ["PATH"],
                               VERILATOR_ROOT=str(suite / "share/verilator"),
                               GHDL_PREFIX=str(suite / "lib/ghdl"))
-        Flow().execute(args.action)
+        Flow(limits.SimulationLimits(args.timeout_seconds, args.max_waveform_mb)).execute(args.action)
+    except KeyboardInterrupt:
+        sys.exit("mac-hdl: cancelled")
     except (ValueError, KeyError, TypeError, OSError) as exc:
         sys.exit(f"mac-hdl: {exc}")

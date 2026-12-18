@@ -11,7 +11,13 @@ def compile_design(flow, bench):
     flow.run("ghdl", "-m", "--std=08", "-P.", bench.top if bench else flow.top)
 
 
+def run_bench(flow, bench, *, directory=None):
+    trace = flow.stage / (flow.stage.name + ".vcd")
+    flow.run("ghdl", "-r", "--std=08", "-P.", bench.top, "--assert-level=error",
+             "--stop-time=" + flow.stop_time,
+             "--vcd=" + str(trace), directory=directory, trace=trace)
+
+
 def simulate(flow, bench):
     compile_design(flow, bench)
-    flow.run("ghdl", "-r", "--std=08", "-P.", bench.top,
-             "--assert-level=error", "--vcd=rtl.vcd")
+    run_bench(flow, bench)
