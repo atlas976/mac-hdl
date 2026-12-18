@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Command-line entry point shared by the terminal and VS Code."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from artifacts import Artifacts, fingerprint
+from synthesis import yosys
+from simulation import vhdl, sv
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", value):
+        raise ValueError(f"Invalid HDL identifier: {value!r}")
+    return value
+
+
+class Flow:
+    def __init__(self):
+        self.root = Path.cwd()
+        self.config = json.loads(Path("hdl.json").read_text())
+        self.language = self.config["language"]
+        standards = {"vhdl": "08", "systemverilog": "1800-2017"}
+        if self.language not in standards:
+            raise ValueError("language must be vhdl or systemverilog")
+        if self.config.get("standard", standards[self.language]) != standards[self.language]:
+            raise ValueError("Expected VHDL-2008 or SystemVerilog 1800-2017")
+        self.top = identifier(self.config["top"])
+        self.sources = self.files(self.config["sources"])
+        if self.language != "vhdl" and self.config.get("libraries"):
+            raise ValueError("Named libraries require VHDL")
+        self.libraries = {identifier(name): self.files(files)
+                          for name, files in self.config.get("libraries", {}).items()}
+        directory = self.config.get("buildDir", "build")
+        if Path(directory).name != directory:
+            raise ValueError("Expected a single directory name for buildDir")
+        self.build = self.root / directory
+        if self.build.parent != self.root or self.build.is_symlink() or self.build.name.startswith("."):
+            raise ValueError("buildDir must be a non-hidden project subdirectory")
+
+    def files(self, names):
+        if not isinstance(names, list) or not names:
+            raise ValueError("Expected a non-empty source list")
+        files = [(self.root / name).resolve() for name in names]
+        for path in files:
+            if not path.is_file():
+                raise ValueError(f"Missing source: {path}")
+        return files
+
+    def bench(self, key="testbench"):
+        config = self.config[key]
+        return SimpleNamespace(top=identifier(config["top"]), sources=self.files(config["sources"]))
+
+    def run(self, *args):
+        print("+", *args, flush=True)
+        print("+", *args, file=self.log)
+        with subprocess.Popen(args, cwd=self.stage, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                self.log.write(line)
+        if process.returncode:
+            raise ValueError(f"{args[0]} failed ({process.returncode})")
+
+    def execute(self, action):
+        outputs = Artifacts(self.build)
+        if action == "clean":
+            outputs.clean()
+            return
+        synth = action in ("post-sim", "synth", "check-synthesis")
+        stage = "synthesis" if synth else "rtl"
+        trace = f"{stage}/{stage}.vcd"
+        simulation = action in ("simulate", "post-sim")
+        if simulation:
+            outputs.remove(trace)
+        inputs = [self.root / "hdl.json", *self.sources]
+        for files in self.libraries.values():
+            inputs.extend(files)
+        bench = None
+        if simulation or action.startswith("check-") or (
+                action == "compile" and "testbench" in self.config):
+            key = "netlistTestbench" if synth and (
+                self.language == "vhdl" or "netlistTestbench" in self.config) else "testbench"
+            if key not in self.config:
+                raise ValueError(f"Configure {key} in hdl.json before simulation")
+            bench = self.bench(key)
+            inputs.extend(bench.sources)
+        stamp = fingerprint(inputs)
+        if action.startswith("check-"):
+            outputs.check(trace, stamp)
+            return
+
+        self.build.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.build) as scratch:
+            self.stage = Path(scratch) / stage
+            self.stage.mkdir()
+            log = Path(scratch) / "run.log"
+            try:
+                with log.open("w") as self.log:
+                    if synth or action == "rtl":
+                        yosys.generate(self, rtl=not synth)
+                    if action == "post-sim":
+                        sv.build(self, ["netlist.v"], bench, run=True)
+                    elif action == "simulate":
+                        if self.language == "vhdl":
+                            vhdl.simulate(self, bench)
+                        else:
+                            sv.build(self, self.sources, bench, run=True)
+                    elif action in ("compile", "lint"):
+                        if self.language == "vhdl":
+                            vhdl.compile_design(self, bench)
+                        else:
+                            sv.build(self, self.sources, bench, lint=action == "lint")
+            finally:
+                outputs.publish(log, "run.log", stamp)
+
+            if fingerprint(inputs) != stamp:
+                raise ValueError("Sources changed during build. Run again.")
+            files = []
+            if synth:
+                files.extend(["synthesis.svg", "netlist.v", "utilization.txt"])
+            elif action == "rtl":
+                files.append("rtl.svg")
+            if simulation:
+                files.append(stage + ".vcd")
+            for name in files:
+                result = self.stage / name
+                if result.is_symlink() or not result.is_file() or not result.stat().st_size:
+                    raise ValueError(f"Invalid output: {name}")
+                outputs.publish(result, stage + "/" + name, stamp)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["lint", "compile", "simulate", "rtl", "synth",
+                                            "post-sim", "check-rtl", "check-synthesis", "clean"])
+    args = parser.parse_args()
+    try:
+        suite = Path(os.environ.get("MAC_HDL_SUITE", Path.home() / ".local/share/mac-hdl/20261218/oss-cad-suite"))
+        if suite.is_dir():
+            os.environ.update(PATH=str(suite / "bin") + os.pathsep + os.environ["PATH"],
+                              VERILATOR_ROOT=str(suite / "share/verilator"),
+                              GHDL_PREFIX=str(suite / "lib/ghdl"))
+        Flow().execute(args.action)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        sys.exit(f"mac-hdl: {exc}")

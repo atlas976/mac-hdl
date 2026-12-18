@@ -1,0 +1,99 @@
+# mac-hdl
+
+VHDL-2008 and SystemVerilog simulation and generic synthesis on Apple Silicon.
+The VS Code extension and the terminal use the same Python CLI.
+
+## Setup
+
+Use an arm64 terminal on macOS 13 or later with Xcode Command Line Tools
+(`xcode-select --install`). Setup uses Homebrew if Node.js 22+ with npm or
+VS Code is missing. Alternatively, install those prerequisites yourself.
+
+```sh
+./setup.sh
+```
+
+Setup verifies the SHA-256 of the OSS CAD Suite archive, installs it under
+`~/.local/share/mac-hdl/20261218/`, and builds `build/mac-hdl.vsix` using
+the npm lockfile. It installs VHDL LS, Surfer and mac-hdl in VS Code and
+runs the CLI tests on temporary copies of both examples. It does not edit
+your shell profile or VS Code settings. Re-run setup to install local changes.
+Reload existing VS Code windows after installation.
+
+## First simulation
+
+1. Open `examples/vhdl` or `examples/systemverilog` as a folder in VS Code.
+2. Select the chip icon in the Activity Bar. Choose **Simulation → Run Behavioral Simulation**.
+3. In Surfer, expand `tb` and add `clk`, `reset` and `count`. Zoom to fit the trace.
+4. Choose **Synthesis → Run Post-Synthesis Simulation**. The second tab shows
+   the synthesized counter using the same reset and clock sequence.
+   Both examples check the count through wraparound.
+
+The command palette also provides **HDL: Run Flow Action**. Save changes before
+running actions. Only run trusted projects. Testbenches execute local code.
+
+## Terminal
+
+From the repository root, run `cd examples/vhdl`, then `../../tools/hdl simulate`.
+Each command reads `hdl.json` in the current directory.
+
+| Action | Result |
+| --- | --- |
+| `lint` | Analyze the design top with GHDL or Verilator |
+| `compile` | Analyze and elaborate with the configured testbench if present |
+| `simulate` | Run the RTL testbench and write `build/rtl/rtl.vcd` |
+| `rtl` | Generate `build/rtl/rtl.svg` with Yosys and Graphviz |
+| `synth` | Generate `netlist.v`, `synthesis.svg` and `utilization.txt` under `build/synthesis` |
+| `post-sim` | Synthesize and simulate the Verilog netlist, writing `build/synthesis/synthesis.vcd` |
+| `check-rtl`, `check-synthesis` | Check the waveform against declared inputs |
+| `clean` | Remove tracked flow outputs and the last run log |
+
+The latest tool output is in `build/run.log`. Simulations rebuild their inputs.
+Waveform checks track the manifest and listed sources. List dependencies explicitly.
+
+## Project file
+
+Use Project Settings to create or open `hdl.json`. Set Top Module and Add Sources
+edit the design. Add Testbench configures the RTL testbench. For example,
+
+```json
+{
+  "language": "vhdl",
+  "standard": "08",
+  "top": "counter",
+  "sources": ["counter.vhd", "widths.vhd"],
+  "testbench": {"top": "tb", "sources": ["tb.vhd"]},
+  "netlistTestbench": {"top": "tb", "sources": ["tb.sv"]},
+  "buildDir": "build"
+}
+```
+
+Paths are relative to the project. Use a dedicated, non-hidden child directory
+for outputs. GHDL resolves VHDL dependencies. Additional VHDL libraries use
+`"libraries": {"common": ["common.vhd"]}`. Configure editor library mappings
+separately in `vhdl_ls.toml` as in the VHDL example.
+
+For SystemVerilog use `"language": "systemverilog"` and `"standard": "1800-2017"`.
+Verilator testbenches must call `$dumpfile("trace.vcd"); $dumpvars(0, tb);`
+with their own scope and terminate. VHDL RTL tracing is automatic.
+Post-synthesis simulation uses Verilator. Supply a SystemVerilog
+`netlistTestbench` for VHDL, or when the original SystemVerilog bench is
+incompatible with the generated ports. Otherwise the SystemVerilog bench is reused.
+
+## Limits
+
+Yosys uses the GHDL and Slang frontends for synthesizable designs. Use
+self-contained sources with ordinary identifiers and flat top-level ports.
+Verilator uses mostly two-state simulation. Vendor primitives, mixed-language
+elaboration, board selection, place and route and timing simulation are outside
+this release. Cell counts describe generic logic. Large schematics can be slow.
+
+## Checks
+
+```sh
+python3 -m unittest discover -s tests -v
+bash tests/vscode.sh --package
+```
+
+The second command uses the `code` CLI and a temporary VS Code profile with
+a copy of the locally installed Surfer extension.

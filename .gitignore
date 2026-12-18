@@ -10,3 +10,5 @@ id_ed25519
 node_modules/
 build/
 *.vsix
+__pycache__/
+.toolchain/

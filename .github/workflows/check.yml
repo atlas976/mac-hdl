@@ -1,0 +1,20 @@
+name: Check mac-hdl
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  flow:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          for file in setup.sh tools/install/*.sh tests/vscode.sh; do bash -n "$file"; done
+          for file in plugin/src/*.js tests/extension.js; do node --check "$file"; done
+      - run: npm ci --prefix plugin --ignore-scripts --no-audit
+      - run: bash tools/install/package.sh
+      - run: bash tools/install/suite.sh
+      - run: python3 -m unittest discover -s tests -v

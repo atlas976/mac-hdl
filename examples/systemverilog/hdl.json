@@ -1,0 +1,7 @@
+{
+  "language": "systemverilog",
+  "standard": "1800-2017",
+  "top": "counter",
+  "sources": ["counter.sv"],
+  "testbench": {"top": "tb", "sources": ["tb.sv"]}
+}

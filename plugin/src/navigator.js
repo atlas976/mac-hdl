@@ -1,0 +1,61 @@
+const vscode = require('vscode');
+
+const sections = {
+    'Project Manager': [
+        ['settings', 'Project Settings', 'settings-gear'],
+        ['sources', 'Add Sources', 'new-file'],
+        ['bench', 'Add Testbench', 'beaker'],
+        ['top', 'Set Top Module', 'symbol-module']
+    ],
+    'Simulation': [
+        ['compile', 'Compile', 'tools'],
+        ['simulate', 'Run Behavioral Simulation', 'play'],
+        ['open-rtl', 'Open RTL Waveforms', 'pulse']
+    ],
+    'RTL Analysis': [
+        ['rtl', 'Run RTL Analysis', 'play'],
+        ['rtl-svg', 'Open RTL Schematic', 'circuit-board'],
+        ['lint', 'Run Linting', 'checklist']
+    ],
+    'Synthesis': [
+        ['synth', 'Run Synthesis', 'play'],
+        ['synth-svg', 'Open Synthesized Design', 'circuit-board'],
+        ['report', 'Report Utilization', 'graph'],
+        ['post-sim', 'Run Post-Synthesis Simulation', 'play'],
+        ['open-synthesis', 'Open Synthesis Waveforms', 'pulse']
+    ],
+    'Utilities': [
+        ['logs', 'Open Logs', 'output'],
+        ['clean', 'Clean Build', 'trash']
+    ]
+};
+
+class Navigator {
+    constructor() {
+        this.events = new vscode.EventEmitter();
+        this.onDidChangeTreeData = this.events.event;
+        this.groups = Object.keys(sections).map(label =>
+            new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Expanded));
+        this.actions = Object.values(sections).flat().map(([id, label, icon]) => {
+            const item = new vscode.TreeItem(label);
+            item.id = id;
+            item.iconPath = new vscode.ThemeIcon(icon);
+            item.command = { command: 'macHdl.run', title: label, arguments: [id] };
+            return item;
+        });
+    }
+
+    getTreeItem(item) { return item; }
+
+    getChildren(group) {
+        if (!group) return this.groups;
+        return (sections[group.label] || []).map(([id]) => this.actions.find(a => a.id === id));
+    }
+
+    status(item, state) {
+        item.description = state;
+        this.events.fire(item);
+    }
+}
+
+module.exports = Navigator;

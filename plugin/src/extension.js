@@ -1,0 +1,96 @@
+const vscode = require('vscode');
+const path = require('node:path');
+const fs = require('node:fs');
+const Navigator = require('./navigator');
+const edit = require('./project');
+const execute = require('./runner');
+
+async function preview(file, type) {
+    const uri = vscode.Uri.file(file);
+    const tabs = vscode.window.tabGroups.all.flatMap(group => group.tabs);
+    const existing = tabs.find(tab => tab.input?.uri?.fsPath === file);
+    const column = existing?.group.viewColumn || vscode.ViewColumn.Two;
+    if (existing && !existing.isDirty) await vscode.window.tabGroups.close(existing, true);
+    await vscode.commands.executeCommand('vscode.openWith', uri, type, {
+        viewColumn: column, preview: false
+    });
+}
+
+exports.activate = context => {
+    const tree = new Navigator();
+    const output = vscode.window.createOutputChannel('mac-hdl');
+    const problems = vscode.languages.createDiagnosticCollection('mac-hdl');
+    const bundled = context.asAbsolutePath('tools/hdl');
+    const cli = fs.existsSync(bundled) ? bundled : context.asAbsolutePath('../tools/hdl');
+    let busy = false;
+
+    async function perform(root, id) {
+        if (['settings', 'sources', 'bench', 'top'].includes(id)) return edit(root, id);
+        const config = JSON.parse(await fs.promises.readFile(path.join(root, 'hdl.json'), 'utf8'));
+        const build = path.join(root, config.buildDir ?? 'build');
+        if (path.dirname(build) !== root || fs.lstatSync(build, {throwIfNoEntry:false})?.isSymbolicLink())
+            throw new Error('Invalid buildDir');
+        const run = name => execute(cli, root, name, output, problems);
+        if (id === 'logs') {
+            output.show();
+            const file = path.join(build, 'run.log');
+            if (fs.existsSync(file)) await vscode.window.showTextDocument(vscode.Uri.file(file));
+            return;
+        }
+        problems.clear();
+        if (['simulate', 'post-sim', 'open-rtl', 'open-synthesis'].includes(id)) {
+            const rtl = ['simulate', 'open-rtl'].includes(id);
+            const stage = rtl ? 'rtl' : 'synthesis';
+            let simulate = !id.startsWith('open-');
+            if (!simulate) {
+                try { await run('check-' + stage); }
+                catch (error) {
+                    if (await vscode.window.showWarningMessage(error.message, 'Simulate') !== 'Simulate')
+                        throw error;
+                    simulate = true;
+                }
+            }
+            if (simulate) await run(rtl ? 'simulate' : 'post-sim');
+            return preview(path.join(build, stage, stage + '.vcd'), 'surfer.waveformViewer');
+        }
+        if (['rtl-svg', 'synth-svg', 'report'].includes(id)) {
+            const stage = id === 'rtl-svg' ? 'rtl' : 'synthesis';
+            await run(stage === 'rtl' ? 'rtl' : 'synth');
+            if (id === 'report')
+                return vscode.window.showTextDocument(vscode.Uri.file(path.join(build, stage, 'utilization.txt')));
+            return preview(path.join(build, stage, stage + '.svg'), 'imagePreview.previewEditor');
+        }
+        await run(id);
+    }
+
+    async function dispatch(id) {
+        if (busy) return vscode.window.showInformationMessage('A flow is already running.');
+        if (!id) id = (await vscode.window.showQuickPick(tree.actions))?.id;
+        const item = tree.actions.find(a => a.id === id);
+        if (!item || busy) return;
+        const folders = vscode.workspace.workspaceFolders;
+        if (!folders) return vscode.window.showErrorMessage('Open an HDL project folder first.');
+        const folder = folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
+        if (!folder || busy) return;
+        busy = true;
+        tree.status(item, 'Running');
+        try {
+            const dirty = vscode.workspace.textDocuments.filter(doc =>
+                doc.isDirty && vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath === folder.uri.fsPath);
+            if (dirty.length) throw new Error('Save project changes before running the flow.');
+            await perform(folder.uri.fsPath, id);
+            tree.status(item, 'Passed');
+        } catch (error) {
+            tree.status(item, 'Failed');
+            output.appendLine(error.message);
+            output.show(true);
+            vscode.window.showErrorMessage('mac-hdl: ' + error.message);
+        } finally {
+            busy = false;
+        }
+    }
+
+    context.subscriptions.push(output, problems, tree.events,
+        vscode.window.registerTreeDataProvider('macHdl.navigator', tree),
+        vscode.commands.registerCommand('macHdl.run', dispatch));
+};
