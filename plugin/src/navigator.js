@@ -22,7 +22,7 @@ const sections = {
         ['synth', 'Run Synthesis', 'play'],
         ['synth-svg', 'Open Synthesized Design', 'circuit-board'],
         ['report', 'Report Utilization', 'graph'],
-        ['post-sim', 'Run Post-Synthesis Simulation', 'play'],
+        ['post-sim', 'Run Post-Synthesis Functional Simulation', 'play'],
         ['open-synthesis', 'Open Post-Synthesis Waveforms', 'pulse']
     ],
     'Utilities': [
@@ -40,6 +40,9 @@ class Navigator {
         this.actions = Object.values(sections).flat().map(([id, label, icon]) => {
             const item = new vscode.TreeItem(label);
             item.id = id;
+            if (id === 'post-sim') {
+                item.tooltip = 'Simulate the generic Yosys netlist without FPGA-specific timing delays.';
+            }
             item.iconPath = new vscode.ThemeIcon(icon);
             item.command = { command: 'macHdl.run', title: label, arguments: [id] };
             return item;

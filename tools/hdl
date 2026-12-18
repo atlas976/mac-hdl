@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Command-line entry point shared by the terminal and VS Code."""
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 
 from artifacts import Artifacts, fingerprint
 from synthesis import yosys
-from simulation import vhdl, sv
+from simulation import vhdl, sv, vhdl_netlist
 
 
 def identifier(value):
@@ -32,6 +33,8 @@ class Flow:
         if self.config.get("standard", standards[self.language]) != standards[self.language]:
             raise ValueError("Expected VHDL-2008 or SystemVerilog 1800-2017")
         self.top = identifier(self.config["top"])
+        if self.language == "vhdl":
+            self.top = self.top.lower()
         self.sources = self.files(self.config["sources"])
         if self.language != "vhdl" and self.config.get("libraries"):
             raise ValueError("Named libraries require VHDL")
@@ -57,16 +60,21 @@ class Flow:
         config = self.config[key]
         return SimpleNamespace(top=identifier(config["top"]), sources=self.files(config["sources"]))
 
-    def run(self, *args):
+    def run(self, *args, directory=None, capture=None):
         print("+", *args, flush=True)
         print("+", *args, file=self.log)
-        with subprocess.Popen(args, cwd=self.stage, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, errors="replace") as process:
-            for line in process.stdout:
-                print(line, end="", flush=True)
-                self.log.write(line)
-        if process.returncode:
-            raise ValueError(f"{args[0]} failed ({process.returncode})")
+        # Machine-readable exports must contain stdout without diagnostics.
+        with capture.open("w") if capture else contextlib.nullcontext() as destination:
+            with subprocess.Popen(args, cwd=directory or self.stage,
+                                  stdout=destination or subprocess.PIPE,
+                                  stderr=subprocess.PIPE if capture else subprocess.STDOUT,
+                                  text=True, errors="replace") as process:
+                stream = process.stderr if capture else process.stdout
+                for line in stream:
+                    print(line, end="", flush=True)
+                    self.log.write(line)
+            if process.returncode:
+                raise ValueError(f"{args[0]} failed ({process.returncode})")
 
     def execute(self, action):
         outputs = Artifacts(self.build)
@@ -83,10 +91,10 @@ class Flow:
         for files in self.libraries.values():
             inputs.extend(files)
         bench = None
+        key = None
         if simulation or action.startswith("check-") or (
                 action == "compile" and "testbench" in self.config):
-            key = "netlistTestbench" if synth and (
-                self.language == "vhdl" or "netlistTestbench" in self.config) else "testbench"
+            key = "netlistTestbench" if synth and "netlistTestbench" in self.config else "testbench"
             if key not in self.config:
                 raise ValueError(f"Configure {key} in hdl.json before simulation")
             bench = self.bench(key)
@@ -96,6 +104,11 @@ class Flow:
             outputs.check(trace, stamp)
             return
 
+        native_vhdl = action == "post-sim" and self.language == "vhdl" and key == "testbench"
+        if synth:
+            outputs.remove("synthesis/netlist.vhd")
+            outputs.remove("synthesis/netlist_wrapper.vhd")
+
         self.build.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=self.build) as scratch:
             self.stage = Path(scratch) / stage
@@ -104,9 +117,12 @@ class Flow:
             try:
                 with log.open("w") as self.log:
                     if synth or action == "rtl":
-                        yosys.generate(self, rtl=not synth)
+                        yosys.generate(self, rtl=not synth, vhdl_netlist=native_vhdl)
                     if action == "post-sim":
-                        sv.build(self, ["netlist.v"], bench, run=True)
+                        if native_vhdl:
+                            vhdl_netlist.simulate(self, bench)
+                        else:
+                            sv.build(self, ["netlist.v"], bench, run=True)
                     elif action == "simulate":
                         if self.language == "vhdl":
                             vhdl.simulate(self, bench)
@@ -127,6 +143,8 @@ class Flow:
                 files.extend(["synthesis.svg", "netlist.v", "utilization.txt"])
             elif action == "rtl":
                 files.append("rtl.svg")
+            if native_vhdl:
+                files.extend(["netlist.vhd", "netlist_wrapper.vhd"])
             if simulation:
                 files.append(stage + ".vcd")
             for name in files:

@@ -2,7 +2,14 @@
   "language": "vhdl",
   "standard": "08",
   "top": "counter",
-  "sources": ["counter.vhd", "widths.vhd"],
-  "testbench": {"top": "tb", "sources": ["tb.vhd"]},
-  "netlistTestbench": {"top": "tb", "sources": ["tb.sv"]}
+  "sources": [
+    "counter.vhd",
+    "widths.vhd"
+  ],
+  "testbench": {
+    "top": "tb",
+    "sources": [
+      "tb.vhd"
+    ]
+  }
 }

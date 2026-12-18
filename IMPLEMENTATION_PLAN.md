@@ -53,7 +53,7 @@ mac-hdl/
 | Project Manager | Project Settings, Add Sources, Add Simulation Sources, Set Design Top, Set Simulation Top |
 | Simulation | Compile, Run Behavioral Simulation, Open Simulation Waveforms |
 | RTL Analysis | Run RTL Analysis, Open RTL Schematic, Run Linting |
-| Synthesis | Run Synthesis, Open Synthesized Design, Report Utilization, Run Post-Synthesis Simulation, Open Post-Synthesis Waveforms |
+| Synthesis | Run Synthesis, Open Synthesized Design, Report Utilization, Run Post-Synthesis Functional Simulation, Open Post-Synthesis Waveforms |
 | Implementation | Select Board, Run Place & Route, Report Timing, Run Post-Implementation Simulation, Open Implementation Waveforms |
 | Utilities | Clean Build, Open Logs |
 
@@ -63,7 +63,7 @@ mac-hdl/
 - [x] Automatically open the new trace in Surfer beside the source in a pinned editor tab. Each Open Waveforms action reopens only its own stage. Offer to simulate if missing, flag stale results and never show an earlier trace as a new result after failure.
 - [x] Verify on macOS that both Surfer tabs stay open through a rerun.
 - [ ] Manually check signal selection, refresh of rendered values and zoom on the waveform canvas.
-- [x] For VHDL designs exported as Verilog netlists, replay the same test vectors through a compatible harness and compare observed outputs with RTL.
+- [x] Reuse the original VHDL testbench with the Yosys VHDL netlist and generated interface wrapper. Keep the optional SystemVerilog bench for compatibility and compare observed outputs with RTL.
 - [x] Render RTL and synthesized schematics with Yosys and Graphviz from the pinned suite. Show generic cell counts separately from device utilization.
 - [x] Test functional netlist simulation against the behavioral examples. Verify simulator compatibility for each emitted netlist and testbench language.
 

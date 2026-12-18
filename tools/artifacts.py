@@ -39,7 +39,8 @@ class Artifacts:
 
     def clean(self):
         for name in ("run.log", "rtl/rtl.svg", "rtl/rtl.vcd", "synthesis/synthesis.svg",
-                     "synthesis/netlist.v", "synthesis/utilization.txt", "synthesis/synthesis.vcd"):
+                     "synthesis/netlist.v", "synthesis/netlist.vhd", "synthesis/netlist_wrapper.vhd",
+                     "synthesis/utilization.txt", "synthesis/synthesis.vcd"):
             if name in self.records:
                 self.remove(name)
 

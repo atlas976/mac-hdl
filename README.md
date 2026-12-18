@@ -25,7 +25,7 @@ Reload existing VS Code windows after installation.
 1. Open `examples/vhdl` or `examples/systemverilog` as a folder in VS Code.
 2. Select the chip icon in the Activity Bar. Choose **Simulation → Run Behavioral Simulation**.
 3. In Surfer, expand `tb` and add `clk`, `reset` and `count`. Zoom to fit the trace.
-4. Choose **Synthesis → Run Post-Synthesis Simulation**. The second tab shows
+4. Choose **Synthesis → Run Post-Synthesis Functional Simulation**. The second tab shows
    the synthesized counter using the same reset and clock sequence.
    Both examples check the count through wraparound.
 
@@ -44,7 +44,7 @@ Each command reads `hdl.json` in the current directory.
 | `simulate` | Run the RTL testbench and write `build/rtl/rtl.vcd` |
 | `rtl` | Generate `build/rtl/rtl.svg` with Yosys and Graphviz |
 | `synth` | Generate `netlist.v`, `synthesis.svg` and `utilization.txt` under `build/synthesis` |
-| `post-sim` | Synthesize and simulate the Verilog netlist, writing `build/synthesis/synthesis.vcd` |
+| `post-sim` | Synthesize and simulate the optimized netlist using the project testbench, writing `build/synthesis/synthesis.vcd` |
 | `check-rtl`, `check-synthesis` | Check the waveform against declared inputs |
 | `clean` | Remove tracked flow outputs and the last run log |
 
@@ -70,7 +70,6 @@ suggestion; the compiler still validates the selected hierarchy. For example,
   "top": "counter",
   "sources": ["counter.vhd", "widths.vhd"],
   "testbench": {"top": "tb", "sources": ["tb.vhd"]},
-  "netlistTestbench": {"top": "tb", "sources": ["tb.sv"]},
   "buildDir": "build"
 }
 ```
@@ -83,9 +82,17 @@ separately in `vhdl_ls.toml` as in the VHDL example.
 For SystemVerilog use `"language": "systemverilog"` and `"standard": "1800-2017"`.
 Verilator testbenches must call `$dumpfile("trace.vcd"); $dumpvars(0, tb);`
 with their own scope and terminate. VHDL RTL tracing is automatic.
-Post-synthesis simulation uses Verilator. Supply a SystemVerilog
-`netlistTestbench` for VHDL, or when the original SystemVerilog bench is
-incompatible with the generated ports. Otherwise the SystemVerilog bench is reused.
+Post-synthesis functional simulation checks the generic Yosys netlist without
+FPGA-specific timing delays. It reuses the configured testbench by default.
+For VHDL, Yosys exports the optimized design as `netlist.vhd` and the
+flow generates `netlist_wrapper.vhd` to preserve the original flat port
+interface. GHDL links the synthesized design in a separate library and
+runs the existing VHDL simulation sources. Explicit architecture bindings
+must select the synthesized architecture. Generics use their synthesis
+defaults; non-default overrides and unsupported interfaces fail explicitly.
+A SystemVerilog project uses Verilator. The optional `netlistTestbench`
+continues to select a separate SystemVerilog bench for either language
+when needed. Remove that field to reuse the original VHDL bench.
 
 ## Limits
 
@@ -103,5 +110,5 @@ python3 -m unittest discover -s tests -v
 bash tests/vscode.sh --package
 ```
 
-The second command uses the `code` CLI and a temporary VS Code profile with
+The VS Code test uses the `code` CLI and a temporary VS Code profile with
 a copy of the locally installed Surfer extension.
