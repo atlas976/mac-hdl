@@ -14,6 +14,7 @@ jobs:
       - run: |
           for file in setup.sh tools/install/*.sh tests/vscode.sh; do bash -n "$file"; done
           for file in plugin/src/*.js tests/extension.js; do node --check "$file"; done
+      - run: node --test tests/top-levels.test.js
       - run: npm ci --prefix plugin --ignore-scripts --no-audit
       - run: bash tools/install/package.sh
       - run: bash tools/install/suite.sh

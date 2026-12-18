@@ -4,8 +4,9 @@ const sections = {
     'Project Manager': [
         ['settings', 'Project Settings', 'settings-gear'],
         ['sources', 'Add Sources', 'new-file'],
-        ['bench', 'Add Testbench', 'beaker'],
-        ['top', 'Set Top Module', 'symbol-module']
+        ['bench', 'Add Simulation Sources', 'beaker'],
+        ['top', 'Set Design Top', 'symbol-module'],
+        ['simulation-top', 'Set Simulation Top', 'symbol-module']
     ],
     'Simulation': [
         ['compile', 'Compile', 'tools'],

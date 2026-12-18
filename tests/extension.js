@@ -10,6 +10,37 @@ async function check() {
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
     assert.ok(fs.existsSync(path.join(root, ".mac-hdl-test")));
     await vscode.commands.executeCommand('macHdl.navigator.focus');
+    const manifest = path.join(root, 'hdl.json');
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const wrapper = path.join(root, 'wrapper.vhd');
+    fs.writeFileSync(wrapper, `entity wrapper is end entity;
+architecture structural of wrapper is
+begin
+    stimulus: entity work.tb;
+end architecture;`);
+    fs.writeFileSync(manifest, JSON.stringify({
+        ...config,
+        top: 'invalid_design',
+        testbench: { top: 'tb', sources: [...config.testbench.sources, 'wrapper.vhd'] }
+    }));
+    async function selectSuggested(action) {
+        const pending = run(action);
+        await new Promise(resolve => setTimeout(resolve, 750));
+        await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+        let timer;
+        try {
+            await Promise.race([pending, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('Top picker did not finish: ' + action)), 5000);
+            })]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    await selectSuggested('top');
+    assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).top, 'counter');
+    await selectSuggested('simulation-top');
+    assert.equal(JSON.parse(fs.readFileSync(manifest, 'utf8')).testbench.top, 'wrapper');
+    fs.writeFileSync(manifest, JSON.stringify(config));
     await run('rtl-svg');
     await run('synth-svg');
     for (const stage of ['rtl', 'synthesis']) {

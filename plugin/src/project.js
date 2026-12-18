@@ -1,28 +1,68 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const vscode = require('vscode');
+const findTopLevels = require('./top-levels');
+
+async function loadProject(file) {
+    let source;
+    try {
+        source = await fs.readFile(file, 'utf8');
+    } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+    }
+    if (source?.trim()) return JSON.parse(source);
+
+    const language = await vscode.window.showQuickPick(['vhdl', 'systemverilog'],
+        { title: 'Create hdl.json' });
+    if (language) return { language, top: 'top', sources: [] };
+}
+
+async function selectTop(project, target, root, simulation, addingSources = false) {
+    const title = simulation ? 'Select Simulation Top' : 'Select Design Top';
+    const candidates = await findTopLevels(root, project.language, target.sources || []);
+    const current = project.language === 'vhdl' ? target.top?.toLowerCase() : target.top;
+    if (addingSources && !simulation && candidates.some(candidate => candidate.name === current)) return true;
+
+    if (!candidates.length) {
+        vscode.window.showInformationMessage(
+            simulation ? 'Add simulation sources containing a top-level entity or module.'
+                : 'Add design sources containing a top-level entity or module.');
+        // Allow package-only source sets to be added before their top-level source.
+        return addingSources;
+    }
+
+    const selection = await vscode.window.showQuickPick(candidates.map(candidate => {
+        const description = [
+            candidate.isRoot ? 'Suggested top' : 'Instantiated unit',
+            candidate.name === current ? 'Current' : ''
+        ].filter(Boolean).join(' · ');
+        return { label: candidate.name, description, detail: candidate.file, candidate };
+    }), { title, placeHolder: 'Choose a declared entity or module', matchOnDetail: true });
+    if (!selection) return false;
+    target.top = selection.candidate.name;
+    return true;
+}
 
 async function edit(root, action) {
     const file = path.join(root, 'hdl.json');
-    if (action === 'settings' && require('node:fs').existsSync(file))
-        return vscode.window.showTextDocument(vscode.Uri.file(file));
-    let project;
-    try {
-        project = JSON.parse(await fs.readFile(file, 'utf8'));
-    } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-        const language = await vscode.window.showQuickPick(['vhdl', 'systemverilog'],
-            { title: 'Create hdl.json' });
-        if (!language) return;
-        project = { language, top: 'top', sources: [] };
-    }
-    if (action === 'top') {
-        const name = await vscode.window.showInputBox({
-            title: 'Design top', value: project.top,
-            validateInput: s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s) ? null : 'Enter an HDL identifier'
+    if (action === 'settings') {
+        // Open existing configurations directly, including JSON that needs correction.
+        const existing = await fs.readFile(file, 'utf8').catch(error => {
+            if (error.code !== 'ENOENT') throw error;
         });
-        if (!name) return;
-        project.top = name;
+        if (existing?.trim()) return vscode.window.showTextDocument(vscode.Uri.file(file));
+    }
+    const project = await loadProject(file);
+    if (!project) return;
+
+    if (action === 'top' || action === 'simulation-top') {
+        const simulation = action === 'simulation-top';
+        const target = simulation ? project.testbench : project;
+        if (!target) {
+            vscode.window.showInformationMessage('Add simulation sources first.');
+            return;
+        }
+        if (!await selectTop(project, target, root, simulation)) return;
     }
     if (action === 'sources' || action === 'bench') {
         const files = await vscode.window.showOpenDialog({
@@ -30,16 +70,10 @@ async function edit(root, action) {
             filters: { HDL: project.language === 'vhdl' ? ['vhd', 'vhdl'] : ['sv', 'v'] }
         });
         if (!files) return;
-        let target = project;
-        if (action === 'bench') {
-            const top = await vscode.window.showInputBox({
-                title: 'Testbench top', value: project.testbench?.top || 'tb'
-            });
-            if (!top) return;
-            target = project.testbench ??= { sources: [] };
-            target.top = top;
-        }
+        const simulation = action === 'bench';
+        const target = simulation ? (project.testbench ??= { sources: [] }) : project;
         target.sources = [...new Set([...target.sources, ...files.map(f => path.relative(root, f.fsPath))])];
+        if (!await selectTop(project, target, root, simulation, true)) return;
     }
     await fs.writeFile(file, JSON.stringify(project, null, 2) + '\n');
     await vscode.window.showTextDocument(vscode.Uri.file(file));

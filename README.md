@@ -53,8 +53,15 @@ Waveform checks track the manifest and listed sources. List dependencies explici
 
 ## Project file
 
-Use Project Settings to create or open `hdl.json`. Set Top Module and Add Sources
-edit the design. Add Testbench configures the RTL testbench. For example,
+Use Project Settings to create or open `hdl.json`. Add Sources selects design
+files. Add Simulation Sources selects the testbench and any simulation-only
+wrappers or packages. Add Sources offers a design top if the current selection is missing or invalid.
+Add Simulation Sources offers a simulation top. Set Design Top and Set Simulation Top allow changing
+the selection at any time.
+
+The picker lists declared VHDL entities or SystemVerilog modules, prioritizing
+units that are not instantiated by other scanned sources. This is a source-based
+suggestion; the compiler still validates the selected hierarchy. For example,
 
 ```json
 {
@@ -91,6 +98,7 @@ this release. Cell counts describe generic logic. Large schematics can be slow.
 ## Checks
 
 ```sh
+node --test tests/top-levels.test.js
 python3 -m unittest discover -s tests -v
 bash tests/vscode.sh --package
 ```

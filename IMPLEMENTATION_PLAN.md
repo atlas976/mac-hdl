@@ -50,7 +50,7 @@ mac-hdl/
 
 | Group | Actions |
 | --- | --- |
-| Project Manager | Project Settings, Add Sources, Add Testbench, Set Top Module |
+| Project Manager | Project Settings, Add Sources, Add Simulation Sources, Set Design Top, Set Simulation Top |
 | Simulation | Compile, Run Behavioral Simulation, Open Waveforms |
 | RTL Analysis | Run RTL Analysis, Open RTL Schematic, Run Linting |
 | Synthesis | Run Synthesis, Open Synthesized Design, Report Utilization, Run Post-Synthesis Simulation, Open Synthesis Waveforms |

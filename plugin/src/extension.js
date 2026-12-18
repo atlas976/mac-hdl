@@ -25,7 +25,7 @@ exports.activate = context => {
     let busy = false;
 
     async function perform(root, id) {
-        if (['settings', 'sources', 'bench', 'top'].includes(id)) return edit(root, id);
+        if (['settings', 'sources', 'bench', 'top', 'simulation-top'].includes(id)) return edit(root, id);
         const config = JSON.parse(await fs.promises.readFile(path.join(root, 'hdl.json'), 'utf8'));
         const build = path.join(root, config.buildDir ?? 'build');
         if (path.dirname(build) !== root || fs.lstatSync(build, {throwIfNoEntry:false})?.isSymbolicLink())
