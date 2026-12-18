@@ -1,0 +1,12 @@
+.env*
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+.secrets/
+.DS_Store
+node_modules/
+build/
+*.vsix
