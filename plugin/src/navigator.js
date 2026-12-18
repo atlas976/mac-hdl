@@ -11,7 +11,7 @@ const sections = {
     'Simulation': [
         ['compile', 'Compile', 'tools'],
         ['simulate', 'Run Behavioral Simulation', 'play'],
-        ['open-rtl', 'Open RTL Waveforms', 'pulse']
+        ['open-rtl', 'Open Simulation Waveforms', 'pulse']
     ],
     'RTL Analysis': [
         ['rtl', 'Run RTL Analysis', 'play'],
@@ -23,7 +23,7 @@ const sections = {
         ['synth-svg', 'Open Synthesized Design', 'circuit-board'],
         ['report', 'Report Utilization', 'graph'],
         ['post-sim', 'Run Post-Synthesis Simulation', 'play'],
-        ['open-synthesis', 'Open Synthesis Waveforms', 'pulse']
+        ['open-synthesis', 'Open Post-Synthesis Waveforms', 'pulse']
     ],
     'Utilities': [
         ['logs', 'Open Logs', 'output'],

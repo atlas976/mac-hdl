@@ -51,9 +51,9 @@ mac-hdl/
 | Group | Actions |
 | --- | --- |
 | Project Manager | Project Settings, Add Sources, Add Simulation Sources, Set Design Top, Set Simulation Top |
-| Simulation | Compile, Run Behavioral Simulation, Open Waveforms |
+| Simulation | Compile, Run Behavioral Simulation, Open Simulation Waveforms |
 | RTL Analysis | Run RTL Analysis, Open RTL Schematic, Run Linting |
-| Synthesis | Run Synthesis, Open Synthesized Design, Report Utilization, Run Post-Synthesis Simulation, Open Synthesis Waveforms |
+| Synthesis | Run Synthesis, Open Synthesized Design, Report Utilization, Run Post-Synthesis Simulation, Open Post-Synthesis Waveforms |
 | Implementation | Select Board, Run Place & Route, Report Timing, Run Post-Implementation Simulation, Open Implementation Waveforms |
 | Utilities | Clean Build, Open Logs |
 
